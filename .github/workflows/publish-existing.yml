@@ -1,0 +1,54 @@
+name: Publish existing Windows installer
+on:
+  push:
+    paths: ['.github/workflows/publish-existing.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build run ID
+        required: true
+        default: '51377508830'
+      version:
+        description: Release version
+        required: true
+        default: '1.4.0'
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id || '51377508830' }}
+      VERSION: ${{ inputs.version || '1.4.0' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fawzi-Translate-Setup
+          path: dist
+          run-id: ${{ inputs.run_id || '51377508830' }}
+          github-token: ${{ github.token }}
+      - name: Verify and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$VERSION"
+          file=dist/Fawzi-Translate-Setup.exe
+          expected=$(stat -c%s "$file")
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$sha" --draft --title "Fawzi Translate $VERSION" --notes 'Transcription accélérée et fenêtre flottante réglable.'
+          fi
+          actual=0
+          for attempt in 1 2 3; do
+            actual=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name == "Fawzi-Translate-Setup.exe" and .state == "uploaded") | .size' || true)
+            if [[ "$actual" == "$expected" ]]; then break; fi
+            gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY" --clobber || true
+            sleep 5
+          done
+          actual=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name == "Fawzi-Translate-Setup.exe" and .state == "uploaded") | .size' || true)
+          [[ "$actual" == "$expected" ]] || { echo 'Asset size mismatch'; exit 1; }
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
