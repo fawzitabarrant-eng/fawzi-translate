@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let worker,ready=false,recording=false,ctx,stream,processor,source,buffer=[],samples=0,pending=0,contextFrames=0;
+let worker,ready=false,recording=false,ctx,stream,processor,source,buffer=[],samples=0,pending=0,contextFrames=0,lastError="";
 function status(s){$('status').textContent=s}
 function controls(){
  $('prepare').disabled=recording||pending>0;
@@ -18,8 +18,8 @@ function ensureWorker(){
    $('text').textContent+=($('text').textContent?' ':'')+d.translation;
    $('original').textContent+=($('original').textContent?' ':'')+d.original;
   }
-  if(d.type==='done'){pending=Math.max(0,pending-1);status(recording?'Écoute active · '+pending+' portions en attente':pending?'Transcription en cours…':'Traitement terminé.');controls()}
-  if(d.type==='error'){status('Erreur : '+d.text);if(!ready){$('prepare').disabled=false}controls()}
+  if(d.type==='done'){pending=Math.max(0,pending-1);if(lastError){status(lastError);lastError=''}else status(recording?'Écoute active · '+pending+' portions en attente':pending?'Transcription en cours…':'Traitement terminé.');controls()}
+  if(d.type==='error'){lastError='Erreur : '+d.text;status(lastError);if(!ready){$('prepare').disabled=false}controls()}
  };
  worker.onerror=e=>{status('Chargement impossible : '+e.message);ready=false;pending=0;worker.terminate();worker=null;controls()};
 }
