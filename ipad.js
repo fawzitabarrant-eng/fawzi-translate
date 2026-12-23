@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let worker,ready=false,recording=false,ctx,stream,processor,source,buffer=[],samples=0,pending=0,contextFrames=0,lastError="";
+let worker,ready=false,recording=false,ctx,stream,processor,source,buffer=[],samples=0,pending=0,contextFrames=0,lastError="",quietSamples=0,voice=false,pre=[];
 function status(s){$('status').textContent=s}
 function controls(){
  $('prepare').disabled=recording||pending>0;
@@ -48,8 +48,20 @@ $('start').onclick=async()=>{
  try{
   ensureWorker();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
   ctx=new AudioContext();await ctx.resume();source=ctx.createMediaStreamSource(stream);
-  processor=ctx.createScriptProcessor(4096,1,1);buffer=[];samples=0;contextFrames=0;recording=true;
-  processor.onaudioprocess=e=>{if(!recording)return;const x=new Float32Array(e.inputBuffer.getChannelData(0));buffer.push(x);samples+=x.length;if(samples>=ctx.sampleRate*3)send()};
+  processor=ctx.createScriptProcessor(4096,1,1);buffer=[];samples=0;contextFrames=0;quietSamples=0;voice=false;pre=[];recording=true;
+  processor.onaudioprocess=e=>{
+   if(!recording)return;
+   const x=new Float32Array(e.inputBuffer.getChannelData(0));
+   let power=0;for(const v of x)power+=v*v;
+   const loud=Math.sqrt(power/x.length)>0.006;
+   if(!voice){
+    pre.push(x);if(pre.length>2)pre.shift();
+    if(!loud)return;
+    buffer=pre;pre=[];samples=buffer.reduce((n,a)=>n+a.length,0);voice=true;quietSamples=0;
+   }else{buffer.push(x);samples+=x.length;quietSamples=loud?0:quietSamples+x.length}
+   if(quietSamples>ctx.sampleRate*0.55){send(true);voice=false;quietSamples=0}
+   else if(samples>=ctx.sampleRate*3)send();
+  };
   source.connect(processor);processor.connect(ctx.destination);status('Écoute active');controls();
  }catch(e){status('Microphone indisponible : '+e.message);if(stream)stream.getTracks().forEach(t=>t.stop());controls()}
 };
@@ -58,7 +70,7 @@ $('file').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  try{const c=new AudioContext();const a=await c.decodeAudioData(await file.arrayBuffer());const mono=new Float32Array(a.length);for(let ch=0;ch<a.numberOfChannels;ch++){const v=a.getChannelData(ch);for(let i=0;i<v.length;i++)mono[i]+=v[i]/a.numberOfChannels}
  const audio=resample([mono],a.sampleRate);await c.close();
- for(let i=0;i<audio.length;i+=16000*20){const chunk=audio.slice(i,i+16000*20);pending++;worker.postMessage({type:'audio',audio:chunk,lang:$('lang').value,start:0,end:chunk.length/16000+0.01},[chunk.buffer])}controls();status('Fichier en cours de transcription…');
+ for(let i=0;i<audio.length;i+=16000*20){const chunk=audio.slice(i,i+16000*20);pending++;worker.postMessage({type:'audio',full:true,audio:chunk,lang:$('lang').value,start:0,end:chunk.length/16000+0.01},[chunk.buffer])}controls();status('Fichier en cours de transcription…');
  }catch(err){status('Format audio non pris en charge : '+err.message)}
  e.target.value='';
 };

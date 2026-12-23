@@ -33,14 +33,15 @@ async function handle(m){
    const l=(probe.chunks||[]).find(x=>x.language)?.language;
    detected=names[l]||(['en','nl','ar','fr'].includes(l)?l:null);
   }
-  const options={task:'transcribe',return_timestamps:'word'};
+  const options={task:'transcribe',return_timestamps:m.full?false:'word'};
   if(m.lang!=='auto') options.language=m.lang;
   else options.return_language=true;
   const r=await asr(m.audio,options);
   let code=names[m.lang]||detected||'';
   if(!code){postMessage({type:'error',text:'Choisis la langue parlée pour traduire sur iPad.'});return}
   const words=(r.chunks||[]).filter(x=>{const [a,b]=x.timestamp||[0,0];const mid=((a||0)+(b??a??0))/2;return mid>=m.start && mid<m.end}).map(x=>x.text);
-  const original=words.join('').trim();
+  let original=m.full?(r.text||'').trim():words.join('').trim();
+  if(!original){const fallback=await asr(m.audio,{task:'transcribe',...(m.lang==='auto'?{}:{language:m.lang})});original=(fallback.text||'').trim();if(!original){postMessage({type:'error',text:'Aucune parole reconnue dans cette portion audio.'})}}
   if(original){const translation=await trans(code,original);postMessage({type:'result',original,translation})}
   postMessage({type:'done'});
  }
