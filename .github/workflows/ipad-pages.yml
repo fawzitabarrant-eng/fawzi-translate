@@ -19,9 +19,15 @@ jobs:
       - uses: actions/configure-pages@v5
       - name: Prepare site
         run: |
-          mkdir _site
+          mkdir -p _site/vendor
           cp ipad.html _site/index.html
-          cp ipad.js ipad-worker.js ipad-sw.js ipad.webmanifest ipad-icon.png _site/
+          cp ipad.js ipad-worker.js ipad-sw.js ipad-audio-worklet.js ipad.webmanifest ipad-icon.png _site/
+          npm pack @huggingface/transformers@3.8.1 --silent
+          archive=huggingface-transformers-3.8.1.tgz
+          test "$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" = "tsTk4zVjImqdqjS8/AOZg2yNLd1z9S5v+7oUPpXaasDRwEDhB+xnglK1k5cad26lL5/ZIaeREgWWy0bs9y9pPA=="
+          tar -xzf "$archive" package/dist/transformers.min.js package/dist/ort-wasm-simd-threaded.jsep.mjs package/dist/ort-wasm-simd-threaded.jsep.wasm package/LICENSE
+          cp package/dist/transformers.min.js package/dist/ort-wasm-simd-threaded.jsep.mjs package/dist/ort-wasm-simd-threaded.jsep.wasm _site/vendor/
+          cp package/LICENSE _site/vendor/LICENSE-transformers.txt
       - uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages
