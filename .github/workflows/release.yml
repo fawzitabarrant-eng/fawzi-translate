@@ -1,0 +1,31 @@
+name: Construire et publier Fawzi Translate
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/release.yml"
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer NSIS
+        shell: powershell
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}/NSIS/makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "NSIS indisponible" }
+          }
+      - name: Construire l’installateur
+        shell: powershell
+        run: ./build.ps1
+      - name: Publier la version
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.2.0 Fawzi-Translate-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Fawzi Translate 1.2.0" --notes "Texte continu, traduction directe et mises a jour automatiques au demarrage."
+          if ($LASTEXITCODE -ne 0) { throw "Publication impossible" }
