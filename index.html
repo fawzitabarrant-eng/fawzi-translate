@@ -9,7 +9,7 @@
 <div class="layout"><main>
 <div class="card"><h2>Source audio</h2><p class="sub">Choisis la sortie utilisée par WhatsApp. La capture reçoit tous les sons joués sur cette sortie.</p>
 <div class="fields"><label>Sortie Windows<select id="output"></select></label><label>Langue parlée<select id="language"><option value="auto">Détection automatique</option><option value="en">Anglais</option><option value="nl">Néerlandais</option><option value="ar">Arabe</option><option value="fr">Français</option></select></label></div>
-<label class="check">Mode de transcription<select id="mode"><option value="fast">Rapide</option><option value="precise">Plus précis, avec un peu plus de délai</option></select></label>
+<label class="check">Mode de transcription<select id="mode"><option value="fast">Rapide, avec raccordement des portions</option><option value="precise">Plus précis, avec un peu plus de délai</option></select></label>
 <label class="check"><input type="checkbox" id="usemic"> Traduire aussi mon microphone</label><select id="mic" disabled></select>
 <p class="hint">Pense à prévenir ton interlocuteur avant de démarrer.</p>
 <div class="actions"><button class="primary" id="start" disabled>Démarrer</button><button id="stop" disabled>Arrêter</button><button id="refresh">Actualiser les appareils</button></div>
@@ -39,7 +39,7 @@ function render(events){const sig=JSON.stringify(events);if(sig===signature)retu
 if(!events.length){const el=document.createElement("div");el.className="empty";el.textContent="La traduction apparaîtra ici en texte continu.";list.append(el);$("originalText").textContent="";return}
 let last="",para=null,original=[];for(const e of events){if(e.source!==last){last=e.source;const label=document.createElement("small");label.className="speaker";label.textContent=last==="Moi"?"Moi":"Son Windows";list.append(label);para=document.createElement("p");para.className="flow";list.append(para)}para.append(document.createTextNode((para.textContent?" ":"")+e.translation.trim()));original.push(e.original.trim())}
 $("originalText").textContent=original.join(" ");if(follow)list.scrollTop=list.scrollHeight}
-async function poll(){try{const d=await api("state");active=["loading","listening"].includes(d.status);$("badge").textContent=active?"Écoute active":"En attente";$("badge").className="badge"+(active?" live":"");$("level").style.width=(100*d.level)+"%";msg(d.message,d.status==="error");render(d.events);buttons()}catch(e){msg("Application déconnectée.",true)}}
+async function poll(){try{const d=await api("state");active=["loading","listening","draining"].includes(d.status);$("badge").textContent=active?"Écoute active":"En attente";$("badge").className="badge"+(active?" live":"");$("level").style.width=(100*d.level)+"%";msg(d.message,d.status==="error");render(d.events);buttons()}catch(e){msg("Application déconnectée.",true)}}
 $("usemic").onchange=()=>$("mic").disabled=!$("usemic").checked;
 $("refresh").onclick=refresh;
 $("start").onclick=async()=>{try{await api("start",{output:$("output").value,mic:$("usemic").checked?$("mic").value:null,language:$("language").value,mode:$("mode").value});active=true;buttons();poll()}catch(e){msg(e.message,true)}};

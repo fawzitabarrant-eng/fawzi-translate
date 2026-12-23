@@ -25,7 +25,7 @@ ENGINE = threading.Lock()
 EVENTS = []
 STATE = {"status": "idle", "message": "Prêt à démarrer", "level": 0}
 STOP = threading.Event()
-WORK = queue.Queue(maxsize=4)
+WORK = queue.Queue()
 WHISPER = None
 TRANSLATORS = {}
 SERVER = None
@@ -71,10 +71,18 @@ def devices():
 
 
 def capture(device_id, label, session, precise=False):
+    """Keep a short acoustic context across forced cuts. Never discard queued audio."""
+    rate, frames = 16000, 1600
+    context_frames, hold_frames = 5, 8
+    pending, quiet, voiced, prefix = [], 0, False, 0
+    def send(final):
+        if not pending or len(pending) <= prefix:
+            return
+        audio = np.concatenate(pending)
+        WORK.put((session, label, audio, prefix * frames / rate,
+                  len(audio) / rate if final else max(0, (len(pending) - hold_frames) * frames / rate)))
     try:
         mic = sc.get_microphone(device_id, include_loopback=True)
-        rate, frames = 16000, 1600
-        pending, quiet, voiced = [], 0, False
         with mic.recorder(samplerate=rate) as recorder:
             while not STOP.is_set() and session == SESSION:
                 data = recorder.record(numframes=frames)
@@ -82,32 +90,42 @@ def capture(device_id, label, session, precise=False):
                 rms = float(np.sqrt(np.mean(mono ** 2)))
                 if label == "WhatsApp":
                     state(level=min(1, rms * 8))
-                loud = rms > 0.006
+                loud = rms > 0.004
                 if not voiced:
                     pending = (pending + [mono])[-3:]
                     if not loud:
                         continue
-                    voiced = True
-                    quiet = 0
+                    voiced, quiet = True, 0
                 else:
                     pending.append(mono)
-                quiet = 0 if loud else quiet + 1
-                if len(pending) >= (55 if precise else 38) or (quiet >= (6 if precise else 4) and len(pending) >= 10):
-                    audio = np.concatenate(pending)
-                    if len(audio) >= rate:
-                        try:
-                            WORK.put_nowait((session, label, audio))
-                        except queue.Full:
-                            try:
-                                WORK.get_nowait()
-                                WORK.put_nowait((session, label, audio))
-                            except (queue.Empty, queue.Full):
-                                pass
-                            state(message="Traitement en retard. Une ancienne portion a été ignorée.")
-                    pending, quiet, voiced = [], 0, False
+                    quiet = 0 if loud else quiet + 1
+                if quiet >= (7 if precise else 5) and len(pending) >= 10:
+                    send(True)
+                    pending, quiet, voiced, prefix = [], 0, False, 0
+                elif len(pending) >= (42 if precise else 30):
+                    send(False)
+                    # Hold the last 0.8 s for the next pass, plus 0.5 s of context.
+                    keep = context_frames + hold_frames
+                    pending = pending[-keep:]
+                    prefix = context_frames
+            if session == SESSION:
+                send(True)
     except Exception as e:
         state(status="error", message="Capture audio impossible : " + str(e))
         STOP.set()
+
+
+def committed_text(segments, start, end):
+    """Select words by their midpoint in the uncommitted audio interval."""
+    words = []
+    for segment in segments:
+        if segment.no_speech_prob > 0.75:
+            continue
+        for word in segment.words or []:
+            midpoint = (word.start + word.end) / 2
+            if start <= midpoint < end:
+                words.append(word.word)
+    return "".join(words).strip()
 
 
 def process_audio(session, language, precise=False):
@@ -115,45 +133,66 @@ def process_audio(session, language, precise=False):
     try:
         if WHISPER is None:
             WHISPER = WhisperModel(str(ROOT / "models/whisper-small"), device="cpu",
-                                   compute_type="int8", cpu_threads=max(2, min(6, os.cpu_count() or 4)))
-        if STOP.is_set() or session != SESSION:
-            return
-        state(status="listening", message="Écoute active")
-        while not STOP.is_set() and session == SESSION:
+                                   compute_type="int8", cpu_threads=max(2, min(8, os.cpu_count() or 4)))
+        if not STOP.is_set():
+            state(status="listening", message="Écoute active")
+        while session == SESSION:
             try:
-                sid, label, audio = WORK.get(timeout=0.25)
+                item = WORK.get(timeout=0.25)
             except queue.Empty:
                 continue
+            if item is None:
+                break
+            sid, label, audio, start, end = item
             if sid != session:
                 continue
             lang = "fr" if label == "Moi" else language
-            segments, info = WHISPER.transcribe(audio, language=None if lang == "auto" else lang,
-                                                  beam_size=3 if precise else 1, vad_filter=True, condition_on_previous_text=False)
-            for segment in segments:
-                if STOP.is_set() or session != SESSION:
-                    break
-                original = segment.text.strip()
-                if not original or segment.no_speech_prob > 0.65:
-                    continue
-                code = info.language
-                if code == "fr":
-                    translated = original
-                elif code in PATHS:
-                    translated = translate(original, code)
-                else:
-                    translated = "Langue non prise en charge (" + code + ")."
-                with LOCK:
-                    EVENTS.append({"source": label, "language": code, "original": original,
-                                   "translation": translated, "time": time.strftime("%H:%M:%S")})
-                    del EVENTS[:-500]
+            segments, info = WHISPER.transcribe(
+                audio, language=None if lang == "auto" else lang,
+                beam_size=3 if precise else 1, word_timestamps=True,
+                vad_filter=True, vad_parameters={"threshold": 0.35,
+                    "min_silence_duration_ms": 350, "speech_pad_ms": 200},
+                condition_on_previous_text=False)
+            original = committed_text(segments, start, end)
+            if not original:
+                continue
+            code = info.language
+            if code == "fr":
+                translated = original
+            elif code in PATHS:
+                translated = translate(original, code)
+            else:
+                translated = "Langue non prise en charge (" + code + ")."
+            with LOCK:
+                EVENTS.append({"source": label, "language": code, "original": original,
+                               "translation": translated, "time": time.strftime("%H:%M:%S")})
+                del EVENTS[:-500]
+            if WORK.qsize() > 2 and not STOP.is_set():
+                state(status="listening", message="Traitement en cours : " + str(WORK.qsize()) + " portions en attente")
+            elif not STOP.is_set():
+                state(status="listening", message="Écoute active")
+        if STATE["status"] != "error":
+            state(status="idle", message="Écoute arrêtée, transcription terminée", level=0)
     except Exception as e:
         state(status="error", message="Reconnaissance impossible : " + str(e))
         STOP.set()
 
 
+CAPTURES = []
+
+
+def stop_listening():
+    STOP.set()
+    state(status="draining", message="Fin de la transcription en cours…", level=0)
+    def finish():
+        for thread in list(CAPTURES):
+            thread.join(timeout=5)
+        WORK.put(None)
+    threading.Thread(target=finish, daemon=True).start()
+
 def start(body):
     global SESSION
-    if STATE["status"] in ("loading", "listening"):
+    if STATE["status"] in ("loading", "listening", "draining"):
         raise ValueError("L’écoute est déjà active.")
     available = {d["id"]: d for d in devices()}
     output = body.get("output")
@@ -175,9 +214,12 @@ def start(body):
         except queue.Empty:
             break
     state(status="loading", message="Chargement du modèle de reconnaissance…", level=0)
-    threading.Thread(target=capture, args=(output, "WhatsApp", sid, precise), daemon=True).start()
+    CAPTURES.clear()
+    CAPTURES.append(threading.Thread(target=capture, args=(output, "WhatsApp", sid, precise), daemon=True))
+    CAPTURES[-1].start()
     if mic:
-        threading.Thread(target=capture, args=(mic, "Moi", sid, precise), daemon=True).start()
+        CAPTURES.append(threading.Thread(target=capture, args=(mic, "Moi", sid, precise), daemon=True))
+        CAPTURES[-1].start()
     threading.Thread(target=process_audio, args=(sid, language, precise), daemon=True).start()
 
 
@@ -266,8 +308,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/start":
                 start(body)
             elif self.path == "/api/stop":
-                STOP.set()
-                state(status="idle", message="Écoute arrêtée", level=0)
+                stop_listening()
             elif self.path == "/api/clear":
                 with LOCK:
                     EVENTS.clear()
