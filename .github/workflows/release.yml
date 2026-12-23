@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - ".github/workflows/release.yml"
+      - "launcher_update.cs"
+      - "setup.nsi"
+      - "app.py"
+      - "index.html"
 permissions:
   contents: write
 jobs:
@@ -12,7 +16,22 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Vérifier la version
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $line = Get-Content launcher_update.cs | Where-Object { $_ -match "public const string Version" } | Select-Object -First 1
+          $v = $line.Split([char]34)[1]
+          if ($v -notmatch "^[0-9]+[.][0-9]+[.][0-9]+$") { throw "Version invalide" }
+          gh release view "v$v" --repo $env:GITHUB_REPOSITORY --json tagName 2>$null | Out-Null
+          $build = if ($LASTEXITCODE -eq 0) { "false" } else { "true" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "build=$build" >> $env:GITHUB_OUTPUT
+          exit 0
       - name: Installer NSIS
+        if: steps.version.outputs.build == 'true'
         shell: powershell
         run: |
           if (!(Test-Path "${env:ProgramFiles(x86)}/NSIS/makensis.exe")) {
@@ -20,12 +39,16 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "NSIS indisponible" }
           }
       - name: Construire l’installateur
+        if: steps.version.outputs.build == 'true'
         shell: powershell
         run: ./build.ps1
       - name: Publier la version
-        shell: powershell
+        if: steps.version.outputs.build == 'true'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create v1.2.0 Fawzi-Translate-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Fawzi Translate 1.2.0" --notes "Texte continu, traduction directe et mises a jour automatiques au demarrage."
+          $v = $env:RELEASE_VERSION
+          gh release create "v$v" Fawzi-Translate-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Fawzi Translate $v" --notes "Traduction locale et mises a jour automatiques."
           if ($LASTEXITCODE -ne 0) { throw "Publication impossible" }
