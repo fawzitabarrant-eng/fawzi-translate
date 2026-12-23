@@ -1,15 +1,53 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#101522"><link rel="manifest" href="./ipad.webmanifest"><link rel="apple-touch-icon" href="./ipad-icon.png"><title>Fawzi Translate</title>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f3f5f9">
+<link rel="manifest" href="./ipad.webmanifest"><link rel="apple-touch-icon" href="./ipad-icon.png">
+<title>Fawzi Translate</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:env(safe-area-inset-top) 18px env(safe-area-inset-bottom);background:#101522;color:#edf4ff;font:16px/1.5 -apple-system,system-ui,sans-serif}main{max-width:950px;margin:auto}header{display:flex;align-items:center;gap:14px;padding:24px 0}.logo{background:linear-gradient(135deg,#57e6c1,#5480ff);border-radius:16px;color:#102334;font-size:26px;font-weight:bold;padding:10px 18px}h1,h2,p{margin:0}h1{font-size:26px}small,.hint{color:#aab8cf}section{border:1px solid #303c52;background:#192234;padding:20px;border-radius:18px;margin:12px 0}label{display:block;color:#aab8cf;margin:12px 0}button,select,input{font:inherit;border:1px solid #40516b;border-radius:10px;padding:11px;background:#26334a;color:#edf4ff}button{cursor:pointer}button:disabled{opacity:.5}.primary{background:#60e1bc;color:#10251f;font-weight:650} .actions{display:flex;gap:10px;flex-wrap:wrap;margin:15px 0}#text{min-height:180px;font-size:20px;white-space:pre-wrap;overflow-wrap:anywhere}#status{color:#70e1c4;overflow-wrap:anywhere}.hint{font-size:13px;margin-top:8px}details{margin-top:12px}
-#captions{background:rgba(25,34,52,var(--alpha,.85))}body.compact #capture,body.compact #install{display:none}body.compact #captions{position:fixed;bottom:env(safe-area-inset-bottom,12px);left:12px;right:12px;z-index:5;max-height:55vh;overflow:auto;box-shadow:0 6px 25px #0005}#compactToggle{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);right:12px;z-index:6;font-size:13px}body.compact header{opacity:.55}body.compact #text{min-height:60px}
-</style></head><body><main>
-<header><div class="logo">文</div><div><h1>Fawzi Translate</h1><small>Traduction vocale sur iPad</small></div></header>
-<button id="compactToggle">Sous-titres compacts</button><section id="capture"><h2>Écoute et traduction</h2><label>Langue parlée <select id="lang"><option value="auto">Détection automatique</option><option value="english">Anglais</option><option value="dutch">Néerlandais</option><option value="arabic">Arabe</option><option value="french">Français</option></select></label>
-<label>Vitesse <select id="speed"><option value="fast">Rapide · recommandé</option><option value="ultra">Ultra-rapide · moins précis</option><option value="precise">Plus précis</option></select></label>
-<div class="actions"><button id="prepare">Préparer les modèles</button><button class="primary" id="start" disabled>Démarrer le micro</button><button id="stop" disabled>Arrêter</button></div>
-<p id="status" role="status">Prépare les modèles avant la première écoute.</p><p class="hint">Garde l’application au premier plan. Le micro capte les sons audibles autour de l’iPad. Le téléchargement initial nécessite Internet et peut être volumineux.</p>
-<details><summary>Importer un fichier audio</summary><label>Audio ou vidéo <input id="file" type="file" accept="audio/*,video/*"></label><p class="hint">Les formats disponibles dépendent de Safari.</p></details></section>
-<section id="captions"><h2>Traduction en continu</h2><label>Opacité du fond <input id="alpha" type="range" min="25" max="100" value="85"></label><div class="actions"><button id="clear">Effacer</button><button id="copy">Copier</button></div><div id="text" aria-live="polite"></div><details><summary>Texte original</summary><p id="original"></p></details></section>
-<section id="install"><h2>Installation</h2><p class="hint">Dans Safari, touche Partager puis Sur l’écran d’accueil. iPadOS ne permet pas à cette application de capturer directement le son des autres applications ni d’afficher une fenêtre par-dessus WhatsApp.</p></section>
-</main><script src="./ipad.js?v=5" defer></script></body></html>
+:root{color-scheme:light dark;--bg:#f3f5f9;--card:#fff;--ink:#192334;--muted:#657185;--line:#dfe4ec;--blue:#2863eb;--soft:#e6eeff;--green:#12815e}
+@media(prefers-color-scheme:dark){:root{--bg:#141820;--card:#202631;--ink:#f2f5fc;--muted:#a5b1c3;--line:#343e4c;--blue:#83acff;--soft:#263954;--green:#66d7a8}}
+*{box-sizing:border-box}body{margin:0;padding:env(safe-area-inset-top) max(18px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(18px,env(safe-area-inset-left));background:radial-gradient(ellipse at 10% 0%,var(--soft),transparent 40%),var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif;min-height:100vh}
+main{max-width:1180px;margin:auto}header{display:flex;align-items:center;gap:12px;padding:20px 0;border-bottom:1px solid var(--line)}.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(145deg,#548dff,#4e55d9);display:grid;place-items:center;box-shadow:0 4px 12px #3974ff35}.logo svg{width:28px;height:28px}
+h1,h2,h3,p{margin:0}h1{font-size:23px;letter-spacing:-.9px;line-height:1.2}h2{font-size:26px;letter-spacing:-1px}h3{font-size:18px;letter-spacing:-.4px}.muted{color:var(--muted);font-size:14px}.spacer{flex:1}
+.pill{border:1px solid var(--line);border-radius:99px;padding:6px 12px;color:var(--muted);font-size:13px;font-weight:600}.live{color:var(--green)}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);gap:18px;padding:20px 0;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:0 10px 28px #26334c0d}
+.eyebrow{font-size:11px;font-weight:750;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+label{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-top:14px}
+button,select,input{font:inherit}button{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-weight:600;padding:11px 15px;cursor:pointer;min-height:44px}
+button:disabled{opacity:.5;cursor:default}select{width:100%;margin-top:5px;border:1px solid var(--line);border-radius:11px;padding:11px;background:var(--bg);color:var(--ink)}
+.primary{background:#2863eb;color:#fff;border-color:#2863eb}.wide{width:100%;margin-top:13px}.actions{display:flex;gap:8px;flex-wrap:wrap}
+.notice{border-radius:14px;background:var(--soft);padding:13px;margin-top:15px}.bar{height:5px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:8px}.bar i{display:block;background:var(--blue);height:100%;width:0}
+.studio{min-height:55vh;display:flex;flex-direction:column;padding:0;overflow:hidden}.studiohead{padding:21px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap}.captions{padding:22px;min-height:300px;max-height:65vh;overflow:auto;flex:1}
+.empty{min-height:260px;display:grid;align-content:center;justify-items:center;gap:8px;text-align:center;color:var(--muted)}.wave{width:70px;height:70px;border-radius:22px;background:var(--soft);display:grid;place-items:center;color:var(--blue);font-size:32px}
+#text,#originalText{white-space:pre-wrap;overflow-wrap:anywhere;font-size:19px;line-height:1.65;letter-spacing:-.2px}#originalText{font-size:16px;color:var(--muted)}
+.foot{padding:13px 20px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap}.foot button{font-size:13px}
+details{margin-top:14px;color:var(--muted);font-size:14px}summary{cursor:pointer;font-weight:600}input[type=range]{width:100%;accent-color:var(--blue)}.compact header,.compact #settings,.compact #install{display:none}.compact .layout{display:block}.compact .studio{min-height:42vh}.compact .captions{background:color-mix(in srgb,var(--card) var(--alpha,85%),transparent)}.compact .empty{min-height:150px}
+#compactToggle{margin-left:auto}.error{color:#c44840}
+@media(max-width:760px){.layout{grid-template-columns:1fr;padding:12px 0}.card{padding:16px}.studio{padding:0}.captions{max-height:50vh}.pill{display:none}}
+</style></head>
+<body><main>
+<header><div class="logo"><svg viewBox="0 0 28 28" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"><path d="M3 12v4M8 8v12M14 4v20M20 8v12M25 12v4"/></svg></div>
+<div><h1>Fawzi Translate</h1><p class="muted">Studio vocal · iPad</p></div><div class="spacer"></div><span id="badge" class="pill">En attente</span></header>
+<div class="layout">
+<aside id="settings" class="card">
+<div class="eyebrow">Configuration</div><h3>Écoute</h3>
+<label>Langue parlée<select id="lang"><option value="auto">Détection automatique</option><option value="en">Anglais</option><option value="nl">Néerlandais</option><option value="ar">Arabe</option><option value="fr">Français</option></select></label>
+<label>Moteur<select id="engine"><option value="gpu">Turbo · GPU si disponible</option><option value="wasm">Compatible · Small</option></select></label>
+<div class="notice"><strong>Traitement local</strong><p class="muted">Les modèles sont téléchargés sur l’iPad. L’audio reste sur l’appareil.</p></div>
+<button id="prepare" class="primary wide">Préparer l’IA</button>
+<div class="bar"><i id="progress"></i></div><p id="status" class="muted" role="status">Une connexion est nécessaire pour le premier téléchargement.</p>
+<details><summary>Importer un fichier</summary><label>Audio ou vidéo<input type="file" id="file" accept="audio/*,video/*"></label></details>
+<details id="install"><summary>Installer sur l’écran d’accueil</summary><p>Dans Safari, touche Partager puis Sur l’écran d’accueil.</p></details>
+</aside>
+<section class="card studio">
+<div class="studiohead"><div><div class="eyebrow">En direct</div><h2>Conversation</h2></div><div class="spacer"></div><button id="compactToggle">Mode compact</button><button id="start" class="primary" disabled>Démarrer</button><button id="stop" disabled>Arrêter</button></div>
+<div class="captions"><div id="empty" class="empty"><div class="wave">≋</div><h3>Prêt à écouter</h3><p class="muted">La traduction apparaîtra ici en continu.</p></div><p id="text"></p><details id="originalDetails" hidden><summary>Texte original</summary><p id="originalText"></p></details></div>
+<div class="foot"><button id="clear">Effacer</button><button id="copy">Copier</button><div class="spacer"></div><label style="margin:0">Fond <input id="alpha" type="range" min="25" max="100" value="85" aria-label="Opacité du fond"></label></div>
+</section>
+</div>
+<p class="muted">Le micro capte les sons audibles autour de l’iPad. Safari ne donne pas accès au son interne des autres apps. Garde cette page au premier plan.</p>
+</main><script src="./ipad.js?v=6" defer></script></body></html>
