@@ -9,6 +9,8 @@ import threading
 import time
 import traceback
 import urllib.request
+from urllib.parse import urlsplit, parse_qs
+import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -23,10 +25,14 @@ TOKEN = secrets.token_urlsafe(32)
 LOCK = threading.RLock()
 ENGINE = threading.Lock()
 EVENTS = []
+EVENT_SEQ = 0
+EVENT_EPOCH = 0
 STATE = {"status": "idle", "message": "Prêt à démarrer", "level": 0}
 STOP = threading.Event()
 WORK = queue.Queue()
-WHISPER = None
+WHISPERS = {}
+MODEL_LOCK = threading.Lock()
+OVERLAY = None
 TRANSLATORS = {}
 SERVER = None
 SESSION = 0
@@ -70,10 +76,42 @@ def devices():
             for m in sc.all_microphones(include_loopback=True)]
 
 
+def load_whisper(precise=False):
+    name = "small" if precise else "base"
+    with MODEL_LOCK:
+        if name not in WHISPERS:
+            WHISPERS[name] = WhisperModel(str(ROOT / ("models/whisper-" + name)),
+                device="cpu", compute_type="int8",
+                cpu_threads=max(2, min(8, os.cpu_count() or 4)))
+        return WHISPERS[name]
+
+
+def show_overlay():
+    global OVERLAY
+    if OVERLAY is not None and OVERLAY.poll() is None:
+        kernel = ctypes.windll.kernel32
+        kernel.OpenEventW.restype = ctypes.c_void_p
+        handle = kernel.OpenEventW(0x0002, False, r"Local\FawziTranslateOverlayShow")
+        if handle:
+            try:
+                kernel.SetEvent(ctypes.c_void_p(handle))
+            finally:
+                kernel.CloseHandle(ctypes.c_void_p(handle))
+        return
+    executable = ROOT / "Fawzi Translate Overlay.exe"
+    if not executable.is_file():
+        raise ValueError("Fenêtre flottante absente. Installe la dernière version.")
+    OVERLAY = subprocess.Popen([str(executable)], stdin=subprocess.PIPE, text=True,
+                               encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW)
+    config = {"url": f"http://127.0.0.1:{SERVER.server_port}", "token": TOKEN}
+    OVERLAY.stdin.write(json.dumps(config) + "\n")
+    OVERLAY.stdin.close()
+
+
 def capture(device_id, label, session, precise=False):
     """Keep a short acoustic context across forced cuts. Never discard queued audio."""
     rate, frames = 16000, 1600
-    context_frames, hold_frames = 5, 8
+    context_frames, hold_frames = (5, 8) if precise else (4, 6)
     pending, quiet, voiced, prefix = [], 0, False, 0
     def send(final):
         if not pending or len(pending) <= prefix:
@@ -102,7 +140,7 @@ def capture(device_id, label, session, precise=False):
                 if quiet >= (7 if precise else 5) and len(pending) >= 10:
                     send(True)
                     pending, quiet, voiced, prefix = [], 0, False, 0
-                elif len(pending) >= (42 if precise else 30):
+                elif len(pending) >= (42 if precise else 24):
                     send(False)
                     # Hold the last 0.8 s for the next pass, plus 0.5 s of context.
                     keep = context_frames + hold_frames
@@ -129,11 +167,10 @@ def committed_text(segments, start, end):
 
 
 def process_audio(session, language, precise=False):
-    global WHISPER
+    global EVENT_SEQ
     try:
-        if WHISPER is None:
-            WHISPER = WhisperModel(str(ROOT / "models/whisper-small"), device="cpu",
-                                   compute_type="int8", cpu_threads=max(2, min(8, os.cpu_count() or 4)))
+        model = load_whisper(precise)
+        detected = {}
         if not STOP.is_set():
             state(status="listening", message="Écoute active")
         while session == SESSION:
@@ -147,12 +184,22 @@ def process_audio(session, language, precise=False):
             if sid != session:
                 continue
             lang = "fr" if label == "Moi" else language
-            segments, info = WHISPER.transcribe(
+            if lang == "auto" and label in detected:
+                lang = detected[label][0]
+            segments, info = model.transcribe(
                 audio, language=None if lang == "auto" else lang,
                 beam_size=3 if precise else 1, word_timestamps=True,
                 vad_filter=True, vad_parameters={"threshold": 0.35,
                     "min_silence_duration_ms": 350, "speech_pad_ms": 200},
                 condition_on_previous_text=False)
+            if language == "auto" and label != "Moi":
+                if label not in detected and info.language_probability >= 0.70:
+                    detected[label] = (info.language, 0)
+                elif label in detected:
+                    code, count = detected[label]
+                    detected[label] = (code, count + 1)
+                    if count >= 5:
+                        del detected[label]
             original = committed_text(segments, start, end)
             if not original:
                 continue
@@ -164,7 +211,8 @@ def process_audio(session, language, precise=False):
             else:
                 translated = "Langue non prise en charge (" + code + ")."
             with LOCK:
-                EVENTS.append({"source": label, "language": code, "original": original,
+                EVENT_SEQ += 1
+                EVENTS.append({"id": EVENT_SEQ, "source": label, "language": code, "original": original,
                                "translation": translated, "time": time.strftime("%H:%M:%S")})
                 del EVENTS[:-500]
             if WORK.qsize() > 2 and not STOP.is_set():
@@ -289,15 +337,28 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/devices":
                 return self.respond({"devices": devices()})
-            if self.path == "/api/state":
+            path = urlsplit(self.path)
+            if path.path == "/api/state":
                 LAST_SEEN = time.monotonic()
                 with LOCK:
-                    return self.respond({**STATE, "events": list(EVENTS)})
+                    query = parse_qs(path.query)
+                    if "since" in query:
+                        since = int(query["since"][0])
+                        epoch = int(query.get("epoch", ["-1"])[0])
+                        events = list(EVENTS) if epoch != EVENT_EPOCH else [e for e in EVENTS if e["id"] > since]
+                    else:
+                        events = list(EVENTS)
+                    return self.respond({**STATE, "events": events, "cursor": EVENT_SEQ, "epoch": EVENT_EPOCH})
+            if self.path == "/api/overlay-state":
+                LAST_SEEN = time.monotonic()
+                with LOCK:
+                    return self.respond({"events": list(EVENTS[-12:])})
             return self.respond({"error": "Introuvable"}, 404)
         except Exception as e:
             return self.respond({"error": str(e)}, 500)
 
     def do_POST(self):
+        global EVENT_EPOCH
         if not self.trusted():
             return self.respond({"error": "Accès refusé"}, 403)
         try:
@@ -307,11 +368,14 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size) or b"{}")
             if self.path == "/api/start":
                 start(body)
+            elif self.path == "/api/overlay":
+                show_overlay()
             elif self.path == "/api/stop":
                 stop_listening()
             elif self.path == "/api/clear":
                 with LOCK:
                     EVENTS.clear()
+                    EVENT_EPOCH += 1
             elif self.path == "/api/translate":
                 return self.respond({"text": translate(str(body["text"])[:2000], body["language"])})
             elif self.path == "/api/prompt":
@@ -332,6 +396,12 @@ def main():
     global SERVER, LAST_SEEN
     SERVER = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     LAST_SEEN = time.monotonic()
+    def warm_up():
+        try:
+            load_whisper(False)
+        except Exception:
+            pass
+    threading.Thread(target=warm_up, daemon=True).start()
     def watch_window():
         while True:
             time.sleep(5)
@@ -357,6 +427,8 @@ def main():
         SERVER.serve_forever()
     finally:
         STOP.set()
+        if OVERLAY is not None and OVERLAY.poll() is None:
+            OVERLAY.terminate()
         SERVER.server_close()
 
 

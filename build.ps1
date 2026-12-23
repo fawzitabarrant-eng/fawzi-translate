@@ -20,12 +20,14 @@ New-Item -ItemType Directory -Force stage12 | Out-Null
 New-Item -ItemType Directory -Force stage12/models | Out-Null
 Copy-Item -Recurse 'python-package/tools' 'stage12/runtime'
 Copy-Item -Recurse direct 'stage12/models/direct'
-& $python -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-small',local_dir='stage12/models/whisper-small',allow_patterns=['config.json','model.bin','tokenizer.json','vocabulary.*','preprocessor_config.json'])"
+& $python -c "from huggingface_hub import snapshot_download; [snapshot_download('Systran/faster-whisper-'+name,local_dir='stage12/models/whisper-'+name,allow_patterns=['config.json','model.bin','tokenizer.json','vocabulary.*','preprocessor_config.json']) for name in ['base','small']]"
 if ($LASTEXITCODE) { throw 'Téléchargement de Whisper impossible' }
 Copy-Item app.py,index.html,Lisez-moi.txt stage12
 $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 & $csc /nologo /target:winexe '/out:stage12/Fawzi Translate.exe' '/win32icon:app.ico' /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll launcher_update.cs
 if ($LASTEXITCODE) { throw 'Compilation du lanceur impossible' }
+& $csc /nologo /target:winexe '/out:stage12/Fawzi Translate Overlay.exe' /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll overlay.cs
+if ($LASTEXITCODE) { throw 'Compilation de la fenêtre flottante impossible' }
 $nsis = Get-Command makensis.exe -ErrorAction SilentlyContinue
 if ($nsis) { $makensis = $nsis.Source } else { $makensis = "${env:ProgramFiles(x86)}/NSIS/makensis.exe" }
 & $makensis /V2 setup.nsi

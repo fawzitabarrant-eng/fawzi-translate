@@ -18,6 +18,21 @@ n’empêche pas l’utilisation de la version installée. Les versions doivent 
 tag `vMAJEUR.MINEUR.CORRECTIF` et contenir l’asset nommé
 `Fawzi-Translate-Setup.exe`. Protéger l’accès en écriture au dépôt.
 
+## Fenêtre flottante et vitesse
+
+Dans Windows, ouvre **Fenêtre flottante**. Elle reste au premier plan.
+Déplace-la par sa barre de titre et règle son opacité avec le curseur.
+Ctrl + Alt + L active les clics traversants. Ctrl + Alt + T affiche ou masque la fenêtre.
+
+Le mode Très rapide utilise Whisper base. Le mode Plus précis utilise Whisper small.
+Choisir la langue parlée réduit le temps de détection.
+
+## iPad
+
+[Ouvrir la version iPad](https://fawzitabarrant-eng.github.io/fawzi-translate/).
+Dans Safari, utilise Partager puis Sur l’écran d’accueil.
+Les sous-titres compacts et leur fond réglable restent dans la page.
+Une application web ne peut pas afficher une fenêtre au-dessus de WhatsApp sur iPad.
 ## Sources et compilation
 
 Python 3.11 64 bits, .NET Framework 4 et NSIS 3 sont nécessaires. Installer les

@@ -9,7 +9,11 @@ FAWZI TRANSLATE — Windows 64 bits
 La capture Windows prend tous les sons de la sortie sélectionnée. Pour isoler
 WhatsApp, affecte-lui une sortie distincte dans les paramètres de son Windows.
 Le microphone est facultatif. Aucun fichier audio ou historique n’est enregistré.
-La transcription apparaît par segments et peut prendre plusieurs secondes.
+Mode Très rapide utilise le modèle base. Plus précis utilise le modèle small.
+Choisis la langue parlée pour éviter la détection automatique à chaque passage.
+La fenêtre flottante reste au-dessus des fenêtres ordinaires. Déplace-la par sa barre
+de titre et règle son opacité avec le curseur. Ctrl + Alt + L active ou désactive
+les clics traversants. Ctrl + Alt + T affiche ou masque la fenêtre.
 La détection et la traduction automatique peuvent se tromper, surtout en arabe dialectal.
 
 Assistant IA facultatif
@@ -21,5 +25,5 @@ Le modèle est téléchargé séparément. N’utilise pas un modèle cloud.
 Le moteur vocal et les modèles de traduction sont inclus. La fenêtre utilise
 Microsoft Edge en mode application, ou le navigateur par défaut si Edge est absent.
 Les modèles de traduction proviennent d’Argos Translate / OPUS-MT.
-Les modèles vocaux proviennent de Systran/faster-whisper-small.
+Les modèles vocaux proviennent de Systran/faster-whisper-base et small.
 Les licences des composants sont conservées dans le dossier runtime et les README des modèles.
