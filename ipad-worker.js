@@ -5,7 +5,7 @@ let asr, modelName, detected = null, translators = new Map(), chain = Promise.re
 const names = {english:'en',dutch:'nl',arabic:'ar',french:'fr'};
 function status(text){postMessage({type:'status',text})}
 async function prepare(speed='fast'){ 
- const name=speed==='precise'?'base':'tiny';
+ const name=speed==='ultra'?'tiny':speed==='precise'?'small':'base';
  if(asr&&modelName!==name){await asr.dispose();asr=null}
  if(!asr){asr=await pipeline('automatic-speech-recognition','onnx-community/whisper-'+name,{dtype:'q8',device:'wasm'});modelName=name}
 }

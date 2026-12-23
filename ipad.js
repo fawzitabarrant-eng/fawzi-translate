@@ -10,7 +10,7 @@ function controls(){
 }
 function ensureWorker(){
  if(worker)return;
- worker=new Worker('./ipad-worker.js?v=4',{type:'module'});
+ worker=new Worker('./ipad-worker.js?v=5',{type:'module'});
  worker.onmessage=({data:d})=>{
   if(d.type==='status')status(d.text);
   if(d.type==='ready'){ready=true;status('Modèles prêts.');controls()}

@@ -6,10 +6,10 @@
 </style></head><body><main>
 <header><div class="logo">文</div><div><h1>Fawzi Translate</h1><small>Traduction vocale sur iPad</small></div></header>
 <button id="compactToggle">Sous-titres compacts</button><section id="capture"><h2>Écoute et traduction</h2><label>Langue parlée <select id="lang"><option value="auto">Détection automatique</option><option value="english">Anglais</option><option value="dutch">Néerlandais</option><option value="arabic">Arabe</option><option value="french">Français</option></select></label>
-<label>Vitesse <select id="speed"><option value="fast">Très rapide</option><option value="precise">Plus précis</option></select></label>
+<label>Vitesse <select id="speed"><option value="fast">Rapide · recommandé</option><option value="ultra">Ultra-rapide · moins précis</option><option value="precise">Plus précis</option></select></label>
 <div class="actions"><button id="prepare">Préparer les modèles</button><button class="primary" id="start" disabled>Démarrer le micro</button><button id="stop" disabled>Arrêter</button></div>
 <p id="status" role="status">Prépare les modèles avant la première écoute.</p><p class="hint">Garde l’application au premier plan. Le micro capte les sons audibles autour de l’iPad. Le téléchargement initial nécessite Internet et peut être volumineux.</p>
 <details><summary>Importer un fichier audio</summary><label>Audio ou vidéo <input id="file" type="file" accept="audio/*,video/*"></label><p class="hint">Les formats disponibles dépendent de Safari.</p></details></section>
 <section id="captions"><h2>Traduction en continu</h2><label>Opacité du fond <input id="alpha" type="range" min="25" max="100" value="85"></label><div class="actions"><button id="clear">Effacer</button><button id="copy">Copier</button></div><div id="text" aria-live="polite"></div><details><summary>Texte original</summary><p id="original"></p></details></section>
 <section id="install"><h2>Installation</h2><p class="hint">Dans Safari, touche Partager puis Sur l’écran d’accueil. iPadOS ne permet pas à cette application de capturer directement le son des autres applications ni d’afficher une fenêtre par-dessus WhatsApp.</p></section>
-</main><script src="./ipad.js?v=4" defer></script></body></html>
+</main><script src="./ipad.js?v=5" defer></script></body></html>
