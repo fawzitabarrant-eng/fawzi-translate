@@ -1,0 +1,4 @@
+faster-whisper==1.2.1
+soundcard==0.4.6
+sentencepiece==0.2.1
+requests
