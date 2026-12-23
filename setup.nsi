@@ -3,7 +3,7 @@ Unicode True
 !include "x64.nsh"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FawziTranslate"
 Name "Fawzi Translate"
-OutFile "..\..\outputs\Fawzi-Translate-Setup.exe"
+OutFile "Fawzi-Translate-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Fawzi Translate"
 SetCompressor zlib
@@ -33,7 +33,7 @@ FunctionEnd
 Section
   SetOutPath "$INSTDIR"
   SetOverwrite on
-  File /r /x "__pycache__" /x "*.pyc" "stage\*"
+  File /r /x "__pycache__" /x "*.pyc" "stage12\*"
   WriteUninstaller "$INSTDIR\Desinstaller.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Fawzi Translate"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.3.0"
