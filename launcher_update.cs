@@ -6,12 +6,13 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 class Program {
-    public const string Version = "1.4.0";
+    public const string Version = "2.0.1";
     public const string Repo = "fawzitabarrant-eng/fawzi-translate";
     [STAThread]
     static void Main(string[] args) {
@@ -28,10 +29,59 @@ class Program {
         }
         bool created;
         using (var mutex = new Mutex(true, @"Local\FawziTranslateAuto", out created)) {
-            if (!created) { MessageBox.Show("Fawzi Translate est déjà ouvert."); return; }
+            if (!created) {
+                if (!RestoreWindow()) MessageBox.Show("Fawzi Translate démarre déjà. Attends quelques secondes puis réessaie.");
+                return;
+            }
             Application.EnableVisualStyles();
             Application.Run(new UpdateForm());
         }
+    }
+
+    delegate bool WindowVisitor(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    static bool RestoreWindow() {
+        bool found = false;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
+            if (!IsWindowVisible(hwnd)) return true;
+            var title = new StringBuilder(256);
+            GetWindowText(hwnd, title, title.Capacity);
+            if (!title.ToString().Equals("Fawzi Translate", StringComparison.OrdinalIgnoreCase)) return true;
+            uint pid; GetWindowThreadProcessId(hwnd, out pid);
+            try {
+                using (var process = Process.GetProcessById((int)pid)) {
+                    if (!process.ProcessName.Equals("msedge", StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                ShowWindowAsync(hwnd, 9);
+                SetForegroundWindow(hwnd);
+                found = true; return false;
+            } catch { return true; }
+        }, IntPtr.Zero);
+        if (found) return true;
+        try {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Traducteur Fawzi");
+            string address = File.ReadAllText(Path.Combine(dir, "active-url.txt")).Trim();
+            Uri uri;
+            if (!Uri.TryCreate(address, UriKind.Absolute, out uri) || uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port < 1024 || uri.AbsolutePath != "/") return false;
+            var request = (HttpWebRequest)WebRequest.Create(uri);
+            request.Proxy = null; request.Timeout = 1500;
+            using (var response = request.GetResponse()) {
+                if ((int)((HttpWebResponse)response).StatusCode != 200) return false;
+            }
+            foreach (string folder in new string[] {Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetEnvironmentVariable("LOCALAPPDATA")}) {
+                string edge = Path.Combine(folder, "Microsoft", "Edge", "Application", "msedge.exe");
+                if (!File.Exists(edge)) continue;
+                Process.Start(new ProcessStartInfo(edge, "--app=" + address + " --user-data-dir=\"" + Path.Combine(dir, "Edge") + "\" --no-first-run") { UseShellExecute = false });
+                return true;
+            }
+        } catch { }
+        return false;
     }
 }
 

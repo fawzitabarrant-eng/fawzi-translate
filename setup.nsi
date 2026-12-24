@@ -8,10 +8,10 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Fawzi Translate"
 SetCompressor zlib
 SetCompress auto
-VIProductVersion "1.4.0.0"
+VIProductVersion "2.0.1.0"
 VIAddVersionKey "ProductName" "Fawzi Translate"
 VIAddVersionKey "FileDescription" "Installation de Fawzi Translate"
-VIAddVersionKey "FileVersion" "1.4.0"
+VIAddVersionKey "FileVersion" "2.0.1"
 VIAddVersionKey "LegalCopyright" "Fawzi Translate"
 !define MUI_ICON "app.ico"
 !define MUI_UNICON "app.ico"
@@ -33,10 +33,10 @@ FunctionEnd
 Section
   SetOutPath "$INSTDIR"
   SetOverwrite on
-  File /r /x "__pycache__" /x "*.pyc" "stage12\*"
+  File /r /x "__pycache__" /x "*.pyc" /x "ggml-large-v3-turbo.bin" "stage20\*"
   WriteUninstaller "$INSTDIR\Desinstaller.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Fawzi Translate"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.1"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Desinstaller.exe"'
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Fawzi Translate.exe"
   CreateShortcut "$SMPROGRAMS\Fawzi Translate.lnk" "$INSTDIR\Fawzi Translate.exe"
@@ -48,10 +48,12 @@ Section "Uninstall"
   Delete "$INSTDIR\Fawzi Translate.exe"
   Delete "$INSTDIR\Fawzi Translate Overlay.exe"
   Delete "$INSTDIR\app.py"
+  Delete "$INSTDIR\gpu_engine.py"
   Delete "$INSTDIR\index.html"
   Delete "$INSTDIR\Lisez-moi.txt"
   Delete "$INSTDIR\Desinstaller.exe"
   RMDir /r "$INSTDIR\runtime"
+  RMDir /r "$INSTDIR\engine"
   RMDir /r "$INSTDIR\models"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${KEY}"

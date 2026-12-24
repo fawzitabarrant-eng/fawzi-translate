@@ -8,6 +8,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 class Overlay : Form {
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
@@ -46,15 +47,16 @@ class Overlay : Form {
         Size = new Size(Math.Min(610, area.Width - 30), 245);
         Location = new Point(Math.Max(area.Left, area.Right - Width - 20), area.Top + 35);
         MinimumSize = new Size(350, 150);
-        BackColor = Color.FromArgb(20, 27, 42);
+        BackColor = Color.FromArgb(24, 31, 48);
         ForeColor = Color.White;
         Opacity = 0.78;
-        var bar = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(6) };
+        var bar = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(6), BackColor = Color.FromArgb(32, 42, 63) };
         var opacityLabel = new Label { Text = "Opacité", ForeColor = Color.White, AutoSize = true, Location = new Point(8, 15) };
         opacity.Minimum = 10; opacity.Maximum = 100; opacity.Value = 78;
         opacity.TickStyle = TickStyle.None; opacity.Width = 105; opacity.Height = 30; opacity.Location = new Point(65, 8);
         opacity.ValueChanged += delegate { Opacity = opacity.Value / 100.0; };
         lockButton.Text = "Verrouiller"; lockButton.Size = new Size(95, 29); lockButton.Location = new Point(177, 8);
+        lockButton.FlatStyle = FlatStyle.Flat; lockButton.ForeColor = Color.White; lockButton.FlatAppearance.BorderColor = Color.FromArgb(75, 96, 130);
         lockButton.Click += delegate { ToggleLock(); };
         var hide = new Button { Text = "Masquer", Size = new Size(76, 29), Location = new Point(278, 8) };
         hide.Click += delegate { Hide(); };
@@ -98,6 +100,7 @@ class Overlay : Form {
     }
     protected override void OnHandleCreated(EventArgs e) {
         base.OnHandleCreated(e);
+        try { int corner = 2; DwmSetWindowAttribute(Handle, 33, ref corner, sizeof(int)); } catch {}
         const uint mods = 0x0002 | 0x0001 | 0x4000;
         lockAvailable = RegisterHotKey(Handle, 1, mods, (uint)Keys.L);
         RegisterHotKey(Handle, 2, mods, (uint)Keys.T);

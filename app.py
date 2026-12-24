@@ -11,6 +11,7 @@ import traceback
 import urllib.request
 from urllib.parse import urlsplit, parse_qs
 import ctypes
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import soundcard as sc
 import sentencepiece as spm
 import ctranslate2
 from faster_whisper import WhisperModel
+from gpu_engine import GpuEngine
 
 ROOT = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(32)
@@ -37,6 +39,60 @@ TRANSLATORS = {}
 SERVER = None
 SESSION = 0
 LAST_SEEN = time.monotonic()
+GPU = None
+GPU_LOCK = threading.Lock()
+GPU_FAILED = False
+MODEL_FILE = ROOT / "models/ggml-large-v3-turbo.bin"
+MODEL_SHA = "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"
+MODEL_SIZE = 1624555275
+MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin"
+MODEL_STATE = {"downloading": False, "progress": 0, "error": ""}
+
+def model_ready():
+    return MODEL_FILE.is_file() and MODEL_FILE.stat().st_size == MODEL_SIZE
+
+def download_model():
+    if MODEL_STATE["downloading"] or model_ready():
+        return
+    MODEL_STATE.update(downloading=True, progress=0, error="")
+    def run():
+        partial = MODEL_FILE.with_suffix(".part")
+        try:
+            digest = hashlib.sha256()
+            with urllib.request.urlopen(MODEL_URL, timeout=60) as response, open(partial, "wb") as out:
+                total = 0
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    digest.update(chunk)
+                    total += len(chunk)
+                    MODEL_STATE["progress"] = min(99, int(total * 100 / MODEL_SIZE))
+            if total != MODEL_SIZE or digest.hexdigest() != MODEL_SHA:
+                raise ValueError("Le fichier téléchargé n’a pas pu être vérifié.")
+            partial.replace(MODEL_FILE)
+            MODEL_STATE["progress"] = 100
+        except Exception as e:
+            MODEL_STATE["error"] = str(e)
+            partial.unlink(missing_ok=True)
+        finally:
+            MODEL_STATE["downloading"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+def get_gpu():
+    global GPU, GPU_FAILED
+    with GPU_LOCK:
+        if GPU is None and not GPU_FAILED and model_ready():
+            try:
+                GPU = GpuEngine(ROOT / "engine/Engine.exe", MODEL_FILE)
+                if GPU.backend.lower() != "vulkan":
+                    GPU.close()
+                    GPU = None
+                    GPU_FAILED = True
+            except Exception:
+                GPU_FAILED = True
+        return GPU
 PATHS = {
     "en": ROOT / "models/en_fr-1_9/translate-en_fr-1_9",
     "nl": ROOT / "models/nl_en-1_8/translate-nl_en-1_8",
@@ -59,11 +115,12 @@ def translator(code, text):
                              ctranslate2.Translator(str(p / "model"), device="cpu", compute_type="int8",
                                                     inter_threads=1, intra_threads=4))
     source, target, model = TRANSLATORS[code]
-    tokens = source.encode(text, out_type=str) + ["</s>"]
-    if not tokens:
+    parts = [s.strip() for s in re.split(r"(?<=[.!?؟])\s+", text) if s.strip()]
+    if not parts:
         return ""
-    result = model.translate_batch([tokens], beam_size=2, max_decoding_length=192)[0]
-    return target.decode(result.hypotheses[0]).replace("▁", " ").strip()
+    tokens = [source.encode(part, out_type=str) + ["</s>"] for part in parts]
+    results = model.translate_batch(tokens, beam_size=2, max_decoding_length=192)
+    return " ".join(target.decode(r.hypotheses[0]).replace("▁", " ").strip() for r in results)
 
 
 def translate(text, code):
@@ -82,7 +139,7 @@ def load_whisper(precise=False):
         if name not in WHISPERS:
             WHISPERS[name] = WhisperModel(str(ROOT / ("models/whisper-" + name)),
                 device="cpu", compute_type="int8",
-                cpu_threads=max(2, min(8, os.cpu_count() or 4)))
+                cpu_threads=max(2, min(4, os.cpu_count() or 4)))
         return WHISPERS[name]
 
 
@@ -111,8 +168,9 @@ def show_overlay():
 def capture(device_id, label, session, precise=False):
     """Keep a short acoustic context across forced cuts. Never discard queued audio."""
     rate, frames = 16000, 1600
-    context_frames, hold_frames = (5, 8) if precise else (4, 6)
+    context_frames, hold_frames = (6, 4) if precise else (4, 3)
     pending, quiet, voiced, prefix = [], 0, False, 0
+    noise = 0.0005
     def send(final):
         if not pending or len(pending) <= prefix:
             return
@@ -128,7 +186,10 @@ def capture(device_id, label, session, precise=False):
                 rms = float(np.sqrt(np.mean(mono ** 2)))
                 if label == "WhatsApp":
                     state(level=min(1, rms * 8))
-                loud = rms > 0.004
+                threshold = max(0.0015, min(0.006, noise * 3.0))
+                loud = rms > threshold
+                if not voiced and not loud:
+                    noise = 0.95 * noise + 0.05 * rms
                 if not voiced:
                     pending = (pending + [mono])[-3:]
                     if not loud:
@@ -137,12 +198,12 @@ def capture(device_id, label, session, precise=False):
                 else:
                     pending.append(mono)
                     quiet = 0 if loud else quiet + 1
-                if quiet >= (7 if precise else 5) and len(pending) >= 10:
+                if quiet >= (4 if precise else 3) and len(pending) >= 7:
                     send(True)
                     pending, quiet, voiced, prefix = [], 0, False, 0
-                elif len(pending) >= (42 if precise else 24):
+                elif len(pending) >= (30 if precise else 21):
                     send(False)
-                    # Hold the last 0.8 s for the next pass, plus 0.5 s of context.
+                    # Preserve acoustic context around forced boundaries.
                     keep = context_frames + hold_frames
                     pending = pending[-keep:]
                     prefix = context_frames
@@ -167,12 +228,39 @@ def committed_text(segments, start, end):
 
 
 def process_audio(session, language, precise=False):
-    global EVENT_SEQ
+    global EVENT_SEQ, GPU, GPU_FAILED
+    translations = queue.Queue()
+    def translate_pending():
+        global EVENT_SEQ
+        while True:
+            item = translations.get()
+            if item is None:
+                return
+            label, code, original = item
+            try:
+                if code == "fr":
+                    translated = original
+                elif code in PATHS:
+                    translated = translate(original, code)
+                else:
+                    translated = "Langue non prise en charge (" + code + ")."
+            except Exception as e:
+                translated = original + " [Traduction indisponible]"
+                state(message="Traduction impossible : " + str(e))
+            with LOCK:
+                EVENT_SEQ += 1
+                EVENTS.append({"id": EVENT_SEQ, "source": label, "language": code,
+                               "original": original, "translation": translated,
+                               "time": time.strftime("%H:%M:%S")})
+                del EVENTS[:-500]
+    translator_thread = threading.Thread(target=translate_pending, daemon=True)
+    translator_thread.start()
     try:
-        model = load_whisper(precise)
+        gpu = get_gpu() if precise else None
+        model = None if gpu else load_whisper(precise)
         detected = {}
         if not STOP.is_set():
-            state(status="listening", message="Écoute active")
+            state(status="listening", message="Écoute active", backend=gpu.backend if gpu else "Processeur")
         while session == SESSION:
             try:
                 item = WORK.get(timeout=0.25)
@@ -186,44 +274,54 @@ def process_audio(session, language, precise=False):
             lang = "fr" if label == "Moi" else language
             if lang == "auto" and label in detected:
                 lang = detected[label][0]
-            segments, info = model.transcribe(
-                audio, language=None if lang == "auto" else lang,
-                beam_size=3 if precise else 1, word_timestamps=True,
-                vad_filter=True, vad_parameters={"threshold": 0.35,
-                    "min_silence_duration_ms": 350, "speech_pad_ms": 200},
-                condition_on_previous_text=False)
-            if language == "auto" and label != "Moi":
-                if label not in detected and info.language_probability >= 0.70:
-                    detected[label] = (info.language, 0)
-                elif label in detected:
-                    code, count = detected[label]
-                    detected[label] = (code, count + 1)
-                    if count >= 5:
-                        del detected[label]
-            original = committed_text(segments, start, end)
+            if gpu:
+                try:
+                    original, code = gpu.transcribe(audio, lang, start, end)
+                    code = {"english":"en", "dutch":"nl", "arabic":"ar", "french":"fr"}.get(code, code)
+                    if language == "auto" and code in PATHS:
+                        detected[label] = (code, 0)
+                except Exception:
+                    gpu.close()
+                    with GPU_LOCK:
+                        GPU = None
+                        GPU_FAILED = True
+                    gpu = None
+                    model = load_whisper(True)
+                    state(backend="Processeur", message="Moteur graphique indisponible, relais processeur.")
+            if not gpu:
+                segments, info = model.transcribe(
+                    audio, language=None if lang == "auto" else lang,
+                    beam_size=2 if precise else 1, word_timestamps=True,
+                    vad_filter=True, vad_parameters={"threshold": 0.30,
+                        "min_silence_duration_ms": 300, "speech_pad_ms": 200},
+                    condition_on_previous_text=False)
+                if language == "auto" and label != "Moi":
+                    if label not in detected and info.language_probability >= 0.70:
+                        detected[label] = (info.language, 0)
+                    elif label in detected:
+                        code, count = detected[label]
+                        detected[label] = (code, count + 1)
+                        if count >= 5:
+                            del detected[label]
+                original = committed_text(segments, start, end)
+                code = info.language
             if not original:
                 continue
-            code = info.language
-            if code == "fr":
-                translated = original
-            elif code in PATHS:
-                translated = translate(original, code)
-            else:
-                translated = "Langue non prise en charge (" + code + ")."
-            with LOCK:
-                EVENT_SEQ += 1
-                EVENTS.append({"id": EVENT_SEQ, "source": label, "language": code, "original": original,
-                               "translation": translated, "time": time.strftime("%H:%M:%S")})
-                del EVENTS[:-500]
+            translations.put((label, code, original))
             if WORK.qsize() > 2 and not STOP.is_set():
                 state(status="listening", message="Traitement en cours : " + str(WORK.qsize()) + " portions en attente")
             elif not STOP.is_set():
                 state(status="listening", message="Écoute active")
+        translations.put(None)
+        translator_thread.join()
         if STATE["status"] != "error":
             state(status="idle", message="Écoute arrêtée, transcription terminée", level=0)
     except Exception as e:
         state(status="error", message="Reconnaissance impossible : " + str(e))
         STOP.set()
+    finally:
+        if translator_thread.is_alive():
+            translations.put(None)
 
 
 CAPTURES = []
@@ -348,7 +446,8 @@ class Handler(BaseHTTPRequestHandler):
                         events = list(EVENTS) if epoch != EVENT_EPOCH else [e for e in EVENTS if e["id"] > since]
                     else:
                         events = list(EVENTS)
-                    return self.respond({**STATE, "events": events, "cursor": EVENT_SEQ, "epoch": EVENT_EPOCH})
+                    return self.respond({**STATE, "events": events, "cursor": EVENT_SEQ, "epoch": EVENT_EPOCH,
+                        "modelReady": model_ready(), "model": dict(MODEL_STATE)})
             if self.path == "/api/overlay-state":
                 LAST_SEEN = time.monotonic()
                 with LOCK:
@@ -368,6 +467,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size) or b"{}")
             if self.path == "/api/start":
                 start(body)
+            elif self.path == "/api/download-model":
+                download_model()
             elif self.path == "/api/overlay":
                 show_overlay()
             elif self.path == "/api/stop":
@@ -398,7 +499,8 @@ def main():
     LAST_SEEN = time.monotonic()
     def warm_up():
         try:
-            load_whisper(False)
+            if model_ready():
+                get_gpu()
         except Exception:
             pass
     threading.Thread(target=warm_up, daemon=True).start()
@@ -411,6 +513,10 @@ def main():
                 return
     threading.Thread(target=watch_window, daemon=True).start()
     url = f"http://127.0.0.1:{SERVER.server_port}/"
+    state_dir = Path(os.environ["LOCALAPPDATA"]) / "Traducteur Fawzi"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    active_file = state_dir / "active-url.txt"
+    active_file.write_text(url, encoding="utf-8")
     edge = next((p for p in [
         Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft/Edge/Application/msedge.exe",
         Path(os.environ.get("ProgramFiles", "")) / "Microsoft/Edge/Application/msedge.exe",
@@ -427,8 +533,15 @@ def main():
         SERVER.serve_forever()
     finally:
         STOP.set()
+        try:
+            if active_file.read_text(encoding="utf-8") == url:
+                active_file.unlink()
+        except OSError:
+            pass
         if OVERLAY is not None and OVERLAY.poll() is None:
             OVERLAY.terminate()
+        if GPU is not None:
+            GPU.close()
         SERVER.server_close()
 
 
