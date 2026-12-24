@@ -1,58 +1,36 @@
-name: Construire et publier Fawzi Translate
+name: Publish Windows release
 on:
   workflow_dispatch:
-  push:
-    paths: ['.github/workflows/release.yml', 'launcher_update.cs', 'setup.nsi', 'app.py', 'index.html']
 permissions:
   contents: write
 jobs:
   release:
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Vérifier la version
-        id: version
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}/NSIS/makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS unavailable' }
+          }
+      - name: Build installer
+        shell: pwsh
+        run: ./build.ps1
+      - name: Publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $line = Get-Content launcher_update.cs | Where-Object { $_ -match 'public const string Version' } | Select-Object -First 1
-          $v = $line.Split([char]34)[1]
-          if ($v -notmatch '^[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Version invalide' }
-          gh release view "v$v" --repo $env:GITHUB_REPOSITORY --json tagName 2>$null | Out-Null
-          $build = if ($LASTEXITCODE -eq 0) { 'false' } else { 'true' }
-          "version=$v" >> $env:GITHUB_OUTPUT
-          "build=$build" >> $env:GITHUB_OUTPUT
-          exit 0
-      - name: Installer NSIS
-        if: steps.version.outputs.build == 'true'
-        shell: powershell
-        run: |
-          if (!(Test-Path "${env:ProgramFiles(x86)}/NSIS/makensis.exe")) {
-            choco install nsis -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'NSIS indisponible' }
-          }
-      - name: Construire l’installateur
-        if: steps.version.outputs.build == 'true'
-        shell: powershell
-        run: ./build.ps1
-      - name: Conserver l’installateur
-        if: steps.version.outputs.build == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Fawzi-Translate-Setup
-          path: Fawzi-Translate-Setup.exe
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-      - name: Publier la version
-        if: steps.version.outputs.build == 'true'
-        continue-on-error: true
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          $v = $env:RELEASE_VERSION
-          gh release create "v$v" Fawzi-Translate-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Fawzi Translate $v" --notes 'Transcription améliorée et version iPad.'
+          $version = $line.Split([char]34)[1]
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          gh release view "v$version" --repo $env:GITHUB_REPOSITORY --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists' }
+          gh release create "v$version" Fawzi-Translate-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Fawzi Translate $version" --notes "Whisper Turbo with Vulkan, CPU fallback and window restoration."
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
